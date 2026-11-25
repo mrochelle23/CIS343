@@ -1,8 +1,8 @@
 # --- start AI code ---
 try:
-    from .token import Token
+    from .nova_token import Token
 except ImportError:
-    from token import Token
+    from nova_token import Token
 # --- end AI code ---
 
 

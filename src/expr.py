@@ -1,10 +1,3 @@
-
-try:
-    from .token import Token
-except ImportError:
-    from token import Token
-
-
 class Expr:
     def accept(self, visitor):
         raise NotImplementedError

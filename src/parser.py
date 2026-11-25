@@ -1,13 +1,20 @@
+from typing import NoReturn
+
 try:
-    from expr import Binary, Unary, Grouping, Literal
-    from stmt import Expression, Print
+    from .ast_nodes import (
+        Assign, Binary, BlockStmt, ExprStmt, Grouping, Literal,
+        PrintStmt, Unary, VarStmt, Variable,
+    )
 except ImportError:
-    from .expr import Binary, Unary, Grouping, Literal
-    from .stmt import Expression, Print
+    from ast_nodes import (
+        Assign, Binary, BlockStmt, ExprStmt, Grouping, Literal,
+        PrintStmt, Unary, VarStmt, Variable,
+    )
+
 
 class ParseError(Exception):
-    """Represents a syntax error found while parsing Nova code."""
-    pass
+    """Signals a syntax error that the parser can recover from."""
+
 
 class Parser:
     def __init__(self, tokens):
@@ -15,151 +22,156 @@ class Parser:
         self.current = 0
         self.errors = []
 
-    # program -> statement* EOF
+    # program -> declaration* EOF
     def parse(self):
         statements = []
         while not self.is_at_end():
-            stmt = self.statement()
-            if stmt is not None:
-                statements.append(stmt)
+            # A right brace at top level has no matching left brace.
+            if self.check("RIGHT_BRACE"):
+                token = self.advance()
+                self._report(token, "Unmatched '}' without opening '{'.")
+                continue
+            statement = self.declaration()
+            if statement is not None:
+                statements.append(statement)
         return statements
 
-    # statement -> printStmt | exprStmt
-    def statement(self):
+    # declaration -> varDecl | statement
+    def declaration(self):
         try:
-            if self.match("PRINT"):
-                return self.print_statement()
-            return self.expression_statement()
+            if self.match("VAR"):
+                return self.var_declaration()
+            return self.statement()
         except ParseError:
             self.synchronize()
             return None
 
-    # printStmt -> "print" expression ";"
+    # varDecl -> "var" IDENTIFIER ( "=" expression )? ";"
+    def var_declaration(self):
+        name = self.consume("IDENTIFIER", "Expected variable name.")
+        initializer = None
+        if self.match("EQUAL"):
+            initializer = self.expression()
+        self.consume("SEMICOLON", "Expected ';' after variable declaration.")
+        return VarStmt(name, initializer)
+
+    # statement -> printStmt | block | expressionStmt
+    def statement(self):
+        if self.match("PRINT"):
+            return self.print_statement()
+        if self.match("LEFT_BRACE"):
+            return BlockStmt(self.block())
+        return self.expression_statement()
+
+    # block -> "{" declaration* "}"
+    def block(self):
+        statements = []
+        while not self.check("RIGHT_BRACE") and not self.is_at_end():
+            statement = self.declaration()
+            if statement is not None:
+                statements.append(statement)
+        self.consume("RIGHT_BRACE", "Expected '}' after block.")
+        return statements
+
     def print_statement(self):
-        value = self.expression()
+        expression = self.expression()
         self.consume("SEMICOLON", "Expected ';' after value.")
-        return Print(value)
+        return PrintStmt(expression)
 
-    # exprStmt -> expression ";"
     def expression_statement(self):
-        expr = self.expression()
+        expression = self.expression()
         self.consume("SEMICOLON", "Expected ';' after expression.")
-        return Expression(expr)
+        return ExprStmt(expression)
 
-    # expression -> or
+    # expression -> assignment
     def expression(self):
-        return self.or_expression()
+        return self.assignment()
 
-    # or -> and ( "or" and )*
+    # assignment -> IDENTIFIER "=" assignment | logic_or
+    def assignment(self):
+        expression = self.or_expression()
+        if self.match("EQUAL"):
+            equals = self.previous()
+            value = self.assignment()
+            if isinstance(expression, Variable):
+                return Assign(expression.name, value)
+            self.error(equals, "Invalid assignment target.")
+        return expression
+
     def or_expression(self):
-        expr = self.and_expression()
-
+        expression = self.and_expression()
         while self.match("OR"):
             operator = self.previous()
             right = self.and_expression()
-            expr = self.make_binary(expr, operator, right)
+            expression = Binary(expression, operator, right)
+        return expression
 
-        return expr
-
-    # and -> equality ( "and" equality )*
     def and_expression(self):
-        expr = self.equality()
-
+        expression = self.equality()
         while self.match("AND"):
             operator = self.previous()
             right = self.equality()
-            expr = self.make_binary(expr, operator, right)
+            expression = Binary(expression, operator, right)
+        return expression
 
-        return expr
-
-    # equality -> comparison ( ("!=" | "==") comparison )*
     def equality(self):
-        expr = self.comparison()
-
+        expression = self.comparison()
         while self.match("BANG_EQUAL", "EQUAL_EQUAL"):
             operator = self.previous()
             right = self.comparison()
-            expr = self.make_binary(expr, operator, right)
+            expression = Binary(expression, operator, right)
+        return expression
 
-        return expr
-
-    # comparison -> term ( (">" | ">=" | "<" | "<=") term )*
     def comparison(self):
-        expr = self.term()
-
-        while self.match(
-            "GREATER", "GREATER_EQUAL", "LESS", "LESS_EQUAL"
-        ):
+        expression = self.term()
+        while self.match("GREATER", "GREATER_EQUAL", "LESS", "LESS_EQUAL"):
             operator = self.previous()
             right = self.term()
-            expr = self.make_binary(expr, operator, right)
+            expression = Binary(expression, operator, right)
+        return expression
 
-        return expr
-
-    # term -> factor ( ("-" | "+") factor )*
     def term(self):
-        expr = self.factor()
-
+        expression = self.factor()
         while self.match("MINUS", "PLUS"):
             operator = self.previous()
             right = self.factor()
-            expr = self.make_binary(expr, operator, right)
+            expression = Binary(expression, operator, right)
+        return expression
 
-        return expr
-
-    # factor -> unary ( ("/" | "*") unary )*
     def factor(self):
-        expr = self.unary()
-
+        expression = self.unary()
         while self.match("SLASH", "STAR"):
             operator = self.previous()
             right = self.unary()
-            expr = self.make_binary(expr, operator, right)
+            expression = Binary(expression, operator, right)
+        return expression
 
-        return expr
-
-    # unary -> ("!" | "-") unary | primary
     def unary(self):
         if self.match("BANG", "MINUS"):
             operator = self.previous()
-            right = self.unary()
-
-            return Unary(operator, right)
-
+            return Unary(operator, self.unary())
         return self.primary()
 
-    # primary -> literals | "(" expression ")"
     def primary(self):
-
         if self.match("FALSE"):
             return Literal(False)
-
         if self.match("TRUE"):
             return Literal(True)
-
         if self.match("NIL"):
             return Literal(None)
-
         if self.match("NUMBER", "STRING"):
             return Literal(self.previous().literal)
-
+        if self.match("IDENTIFIER"):
+            return Variable(self.previous())
         if self.match("LEFT_PAREN"):
             expression = self.expression()
-            self.consume(
-                "RIGHT_PAREN",
-                "Expected ')' after expression."
-            )
+            self.consume("RIGHT_PAREN", "Expected ')' after expression.")
             return Grouping(expression)
-
         self.error(self.peek(), "Expected an expression.")
-
-    def make_binary(self, left, operator, right):
-        return Binary(left, operator, right)
 
     def consume(self, token_type, message):
         if self.check(token_type):
             return self.advance()
-
         self.error(self.peek(), message)
 
     def match(self, *token_types):
@@ -172,7 +184,6 @@ class Parser:
     def check(self, token_type):
         if self.is_at_end():
             return token_type == "EOF"
-
         return self.peek().token_type == token_type
 
     def advance(self):
@@ -189,34 +200,25 @@ class Parser:
     def previous(self):
         return self.tokens[self.current - 1]
 
-    def error(self, token, message):
-        if token.token_type == "EOF":
-            location = " at end"
-        else:
-            location = f" at '{token.lexeme}'"
+    def _report(self, token, message):
+        location = " at end" if token.token_type == "EOF" else f" at '{token.lexeme}'"
+        self.errors.append(f"[line {token.line}] Syntax error{location}: {message}")
 
-        self.errors.append(
-            f"[line {token.line}] Syntax error{location}: {message}"
-        )
+    # ---start AI code ---
+    def error(self, token, message) -> NoReturn:
+        self._report(token, message)
         raise ParseError()
 
+    # Panic-mode recovery: skip to a statement boundary or a likely
+    # beginning of the next declaration/statement. Leave '}' for block().
     def synchronize(self):
         if self.previous().token_type == "SEMICOLON":
             return
-
         while not self.is_at_end():
-            if self.peek().token_type == "SEMICOLON":
-                self.advance()
+            if self.check("RIGHT_BRACE"):
                 return
-
-            if self.peek().token_type in (
-                "VAR",
-                "FOR",
-                "IF",
-                "WHILE",
-                "PRINT",
-                "RETURN",
-            ):
+            if self.peek().token_type in ("VAR", "PRINT"):
                 return
-
-            self.advance()
+            if self.advance().token_type == "SEMICOLON":
+                return
+# --- end AI code ---
