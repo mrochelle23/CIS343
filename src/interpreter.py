@@ -1,13 +1,16 @@
+
 try:
     from .ast_nodes import (
         Assign, Binary, BlockStmt, ExprStmt, Grouping, Literal,
         PrintStmt, Unary, Variable, VarStmt,
+        IfStmt, WhileStmt,
     )
     from .environment import Environment, RuntimeErrorLox
 except ImportError:
     from ast_nodes import (
         Assign, Binary, BlockStmt, ExprStmt, Grouping, Literal,
         PrintStmt, Unary, Variable, VarStmt,
+        IfStmt, WhileStmt,
     )
     from environment import Environment, RuntimeErrorLox
 
@@ -30,12 +33,27 @@ class Interpreter:
         if isinstance(statement, VarStmt):
             value = None if statement.initializer is None else self._evaluate(statement.initializer)
             self.environment.define(statement.name, value)
+
         elif isinstance(statement, PrintStmt):
             print(self._stringify(self._evaluate(statement.expression)))
+
         elif isinstance(statement, ExprStmt):
             self._evaluate(statement.expression)
+
         elif isinstance(statement, BlockStmt):
             self._execute_block(statement.statements, Environment(self.environment))
+
+
+        elif isinstance(statement, IfStmt):
+            if self._is_truthy(self._evaluate(statement.condition)):
+                self._execute(statement.then_branch)
+            elif statement.else_branch is not None:
+                self._execute(statement.else_branch)
+
+        elif isinstance(statement, WhileStmt):
+            while self._is_truthy(self._evaluate(statement.condition)):
+                self._execute(statement.body)
+
 
     def _execute_block(self, statements, block_environment):
         previous = self.environment
@@ -50,21 +68,28 @@ class Interpreter:
     def _evaluate(self, expression):
         if isinstance(expression, Literal):
             return expression.value
+
         if isinstance(expression, Grouping):
             return self._evaluate(expression.expression)
+
         if isinstance(expression, Variable):
             return self.environment.get(expression.name)
+
         if isinstance(expression, Assign):
             value = self._evaluate(expression.value)
             return self.environment.assign(expression.name, value)
+
         if isinstance(expression, Unary):
             right = self._evaluate(expression.right)
             operator_type = expression.operator.token_type
+
             if operator_type == "MINUS":
                 self._check_number_operand(expression.operator, right)
                 return -right
+
             if operator_type == "BANG":
                 return not self._is_truthy(right)
+
         if isinstance(expression, Binary):
             operator_type = expression.operator.token_type
 
@@ -75,6 +100,7 @@ class Interpreter:
                 if self._is_truthy(left):
                     return left
                 return self._evaluate(expression.right)
+
             if operator_type == "AND":
                 left = self._evaluate(expression.left)
                 if not self._is_truthy(left):
@@ -89,34 +115,47 @@ class Interpreter:
                     return left + right
                 if isinstance(left, str) and isinstance(right, str):
                     return left + right
-                raise RuntimeErrorLox(expression.operator, "Operands must be two numbers or two strings.")
+                raise RuntimeErrorLox(
+                    expression.operator,
+                    "Operands must be two numbers or two strings."
+                )
+
             if operator_type == "MINUS":
                 self._check_number_operands(expression.operator, left, right)
                 return left - right
+
             if operator_type == "STAR":
                 self._check_number_operands(expression.operator, left, right)
                 return left * right
+
             if operator_type == "SLASH":
                 self._check_number_operands(expression.operator, left, right)
                 if right == 0:
                     raise RuntimeErrorLox(expression.operator, "Division by zero.")
                 return left / right
+
             if operator_type == "GREATER":
                 self._check_number_operands(expression.operator, left, right)
                 return left > right
+
             if operator_type == "GREATER_EQUAL":
                 self._check_number_operands(expression.operator, left, right)
                 return left >= right
+
             if operator_type == "LESS":
                 self._check_number_operands(expression.operator, left, right)
                 return left < right
+
             if operator_type == "LESS_EQUAL":
                 self._check_number_operands(expression.operator, left, right)
                 return left <= right
+
             if operator_type == "EQUAL_EQUAL":
                 return self._is_equal(left, right)
+
             if operator_type == "BANG_EQUAL":
                 return not self._is_equal(left, right)
+
         return None
 
     @staticmethod
@@ -160,3 +199,4 @@ class Interpreter:
         if isinstance(value, float) and value.is_integer():
             return str(int(value))
         return str(value)
+

@@ -59,3 +59,14 @@ class ExprStmt(Stmt):
 class BlockStmt(Stmt):
     def __init__(self, statements):
         self.statements = statements  # list[Stmt]
+
+class IfStmt(Stmt):
+    def __init__(self, condition, then_branch, else_branch):
+        self.condition = condition        # Expr
+        self.then_branch = then_branch      # Stmt
+        self.else_branch = else_branch    # Stmt or None
+
+class WhileStmt(Stmt):
+    def __init__(self, condition, body):
+        self.condition = condition       # Expr
+        self.body = body                 # Stmt
