@@ -62,6 +62,14 @@ class Lox:
             self.run(line)
 
     def main(self):
+        if len(sys.argv) == 3 and sys.argv[1] == "--repl":
+            self.run_file(sys.argv[2])
+            if self.had_error:
+                sys.exit(65)
+            if self.had_runtime_error:
+                sys.exit(70)
+            self.run_prompt()
+            return
         if len(sys.argv) > 2:
             print("Usage: python -m src.lox [script]")
             sys.exit(64)

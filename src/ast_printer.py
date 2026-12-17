@@ -21,6 +21,8 @@ class AstPrinter:
             return self._literal(expression.value)
         if isinstance(expression, nodes.Variable):
             return expression.name.lexeme
+        if isinstance(expression, nodes.Call):
+            return self.parenthesize("call", expression.callee, *expression.arguments)
         if isinstance(expression, nodes.Assign):
             return self.parenthesize("=", nodes.Variable(expression.name), expression.value)
         raise TypeError(f"Unsupported expression node: {type(expression).__name__}")

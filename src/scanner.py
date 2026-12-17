@@ -51,6 +51,7 @@ class Scanner:
     VAR = "VAR"
     PRINT = "PRINT"
     RETURN = "RETURN"
+    FUN = "FUN"
 
     EOF = "EOF"
 
@@ -67,6 +68,7 @@ class Scanner:
         "var": VAR,
         "print": PRINT,
         "return": RETURN,
+        "fun": FUN,
     }
 
     def __init__(self, source):

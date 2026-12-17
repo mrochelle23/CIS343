@@ -3,22 +3,39 @@ try:
     from .ast_nodes import (
         Assign, Binary, BlockStmt, ExprStmt, Grouping, Literal,
         PrintStmt, Unary, Variable, VarStmt,
-        IfStmt, WhileStmt,
+        IfStmt, WhileStmt, Call, FunctionStmt, ReturnStmt
     )
     from .environment import Environment, RuntimeErrorLox
+
+    from.nova_callable import (
+        NovaCallable, NovaFunction, ReturnSignal, builtins
+    )
+
+    from .nova_token import Token
+
 except ImportError:
     from ast_nodes import (
         Assign, Binary, BlockStmt, ExprStmt, Grouping, Literal,
         PrintStmt, Unary, Variable, VarStmt,
-        IfStmt, WhileStmt,
+        IfStmt, WhileStmt, Call, FunctionStmt, ReturnStmt
     )
     from environment import Environment, RuntimeErrorLox
+
+    from nova_callable import (
+        NovaCallable, NovaFunction, ReturnSignal, builtins
+    )
+
+    from nova_token import Token
 
 
 class Interpreter:
     def __init__(self):
         self.globals = Environment()
         self.environment = self.globals
+
+        for function in builtins():
+            name = Token("IDENTIFIER", function.name, None, 0)
+            self.globals.define(name, function)
 
     def interpret(self, statements):
         try:
@@ -33,6 +50,13 @@ class Interpreter:
         if isinstance(statement, VarStmt):
             value = None if statement.initializer is None else self._evaluate(statement.initializer)
             self.environment.define(statement.name, value)
+        elif isinstance(statement, FunctionStmt):
+            function = NovaFunction(statement, self.environment)
+            self.environment.define(statement.name, function)
+
+        elif isinstance(statement, ReturnStmt):
+            value = None if statement.value is None else self._evaluate(statement.value)
+            raise ReturnSignal(value)
 
         elif isinstance(statement, PrintStmt):
             print(self._stringify(self._evaluate(statement.expression)))
@@ -78,6 +102,24 @@ class Interpreter:
         if isinstance(expression, Assign):
             value = self._evaluate(expression.value)
             return self.environment.assign(expression.name, value)
+
+        if isinstance(expression, Call):
+            callee = self._evaluate(expression.callee)
+            arguements = [self._evaluate(arg) for arg in expression.arguments]
+            if not isinstance(callee, NovaCallable):
+                raise RuntimeErrorLox(
+                    expression.paren,
+                    "Can only call functions."
+                )
+            expected = callee.arity()
+
+            if len(arguements) != expected:
+                raise RuntimeErrorLox(
+                    expression.paren,
+                    f"Expected {expected} arguments but got {len(arguements)}."
+                )
+
+            return callee.call(self, arguements, expression.paren)
 
         if isinstance(expression, Unary):
             right = self._evaluate(expression.right)

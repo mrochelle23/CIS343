@@ -35,6 +35,12 @@ class Grouping(Expr):
     def __init__(self, expression):
         self.expression = expression
 
+class Call(Expr):
+    def __init__(self, callee, paren, arguments):
+        self.callee = callee      # Expr
+        self.paren = paren        # Token (the closing parenthesis)
+        self.arguments = arguments  # list[Expr]
+
 
 class Stmt:
     pass
@@ -70,3 +76,14 @@ class WhileStmt(Stmt):
     def __init__(self, condition, body):
         self.condition = condition       # Expr
         self.body = body                 # Stmt
+
+class FunctionStmt(Stmt):
+    def __init__(self, name, params, body):
+        self.name = name          # Token
+        self.params = params      # list[Token]
+        self.body = body          # list[Stmt]
+
+class ReturnStmt(Stmt):
+    def __init__(self, keyword, value):
+        self.keyword = keyword    # Token
+        self.value = value        # Expr or None

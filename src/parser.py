@@ -1,15 +1,14 @@
-
 from typing import NoReturn
 
 try:
     from .ast_nodes import (
         Assign, Binary, BlockStmt, ExprStmt, Grouping, IfStmt, Literal,
-        PrintStmt, Unary, VarStmt, Variable, WhileStmt,
+        PrintStmt, Unary, VarStmt, Variable, WhileStmt, Call, FunctionStmt, ReturnStmt
     )
 except ImportError:
     from ast_nodes import (
         Assign, Binary, BlockStmt, ExprStmt, Grouping, IfStmt, Literal,
-        PrintStmt, Unary, VarStmt, Variable, WhileStmt,
+        PrintStmt, Unary, VarStmt, Variable, WhileStmt, Call, FunctionStmt, ReturnStmt
     )
 
 
@@ -22,6 +21,7 @@ class Parser:
         self.tokens = tokens
         self.current = 0
         self.errors = []
+        self.function_depth = 0  # Track the depth of nested function definitions
 
     # program -> declaration* EOF
     def parse(self):
@@ -44,10 +44,44 @@ class Parser:
         try:
             if self.match("VAR"):
                 return self.var_declaration()
+
+            if self.match("FUN"):
+                return self.function_declaration()
             return self.statement()
         except ParseError:
             self.synchronize()
             return None
+
+    def function_declaration(self):
+        name = self.consume("IDENTIFIER", "Expected function name.")
+        self.consume("LEFT_PAREN", "Expected '(' after function name.")
+
+        params = []
+        names = set()  # Track parameter names to detect duplicates
+
+        if not self.check("RIGHT_PAREN"):
+            while True:
+                param = self.consume("IDENTIFIER", "Expected parameter name.")
+
+                if param.lexeme in names:
+                    self._report(param, "Duplicate parameter name.")
+
+                names.add(param.lexeme)
+                params.append(param)
+
+                if not self.match("COMMA"):
+                    break
+        self.consume("RIGHT_PAREN", "Expected ')' after parameters.")
+
+        self.consume("LEFT_BRACE", "Expected '{' before function body.")
+
+        self.function_depth += 1  # Entering a function definition
+
+        try:
+            body = self.block()
+        finally:
+            self.function_depth -= 1  # Exiting the function definition
+        return FunctionStmt(name, params, body)
 
     # varDecl -> "var" IDENTIFIER ( "=" expression )? ";"
     def var_declaration(self):
@@ -76,6 +110,9 @@ class Parser:
 
         if self.match("LEFT_BRACE"):
             return BlockStmt(self.block())
+
+        if self.match("RETURN"):
+            return self.return_statement()
 
         return self.expression_statement()
 
@@ -176,6 +213,20 @@ class Parser:
         self.consume("SEMICOLON", "Expected ';' after value.")
         return PrintStmt(expression)
 
+    def return_statement(self):
+        keyword = self.previous()
+
+        if self.function_depth == 0:
+            self._report(keyword, "Cannot return from top-level code.")
+
+        value = None
+
+        if not self.check("SEMICOLON"):
+            value = self.expression()
+
+        self.consume("SEMICOLON", "Expected ';' after return value.")
+        return ReturnStmt(keyword, value)
+
     def expression_statement(self):
         expression = self.expression()
         self.consume("SEMICOLON", "Expected ';' after expression.")
@@ -265,7 +316,29 @@ class Parser:
             operator = self.previous()
             return Unary(operator, self.unary())
 
-        return self.primary()
+        return self.call()
+
+    def call(self):
+        expression = self.primary()
+
+        while self.match("LEFT_PAREN"):
+            arguments = []
+
+            if not self.check("RIGHT_PAREN"):
+                while True:
+                    arguments.append(self.expression())
+
+                    if not self.match("COMMA"):
+                        break
+
+            paren = self.consume(
+                "RIGHT_PAREN",
+                "Expected ')' after arguments."
+            )
+
+            expression = Call(expression, paren, arguments)
+
+        return expression
 
     def primary(self):
         if self.match("FALSE"):
@@ -351,7 +424,7 @@ class Parser:
             if self.check("RIGHT_BRACE"):
                 return
 
-            if self.peek().token_type in ("VAR", "PRINT", "IF", "WHILE", "FOR"):
+            if self.peek().token_type in ("VAR", "PRINT", "IF", "WHILE", "FOR", "FUN", "RETURN"):
                 return
 
             if self.advance().token_type == "SEMICOLON":
